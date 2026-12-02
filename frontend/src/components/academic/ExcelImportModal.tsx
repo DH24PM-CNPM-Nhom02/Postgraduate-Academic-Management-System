@@ -194,7 +194,7 @@ export function ExcelImportModal({
                 else if (lowerErr.includes("nhập học")) field = "Ngày nhập học";
                 else if (lowerErr.includes("ngày sinh")) field = "Ngày sinh";
                 else if (lowerErr.includes("email")) field = "Email";
-                else if (lowerErr.includes("điện thoại") || lowerErr.includes("số điện thoại")) field = "Số điện thoại";
+                else if (lowerErr.includes("SĐT") || lowerErr.includes("số điện thoại") || lowerErr.includes("sdt")) field = "Số điện thoại";
                 else if (lowerErr.includes("cccd")) field = "CCCD";
                 else if (lowerErr.includes("ngành")) field = "Chuyên ngành";
                 else if (lowerErr.includes("khóa")) field = "Khóa tuyển sinh";
