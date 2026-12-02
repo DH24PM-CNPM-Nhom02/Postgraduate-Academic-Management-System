@@ -95,7 +95,7 @@ export function buildStudentGraduationOverview(
       thuTu: 1,
       tenHienThi: "Hoàn thành tất cả các mốc đào tạo",
       moTaYeuCau:
-        "Hoàn thành đầy đủ 9/9 mốc tiến trình theo Quy chế Đào tạo Tiến sĩ BR-08.",
+        "Hoàn thành đầy đủ 9/9 mốc tiến trình theo Quy chế Đào tạo Tiến sĩ.",
       dat: daXongMoc,
       giaTriThucTe: tongMoc ? `${soMocPassed}/${tongMoc} mốc` : "Chưa có dữ liệu tiến độ",
       mucDo: daXongMoc ? undefined : "warning",
