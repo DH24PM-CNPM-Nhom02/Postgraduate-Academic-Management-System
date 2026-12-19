@@ -141,7 +141,8 @@ cd /opt/pams && git clone https://github.com/DH24PM-CNPM-Nhom02/Postgraduate-Aca
 cp /opt/pams/src/deploy/mariadb/env.example /opt/pams/db/.env
 cp /opt/pams/src/deploy/seaweedfs/env.example /opt/pams/seaweedfs/.env
 cp /opt/pams/src/deploy/app/env.example /opt/pams/app/.env
-chmod 600 /opt/pams/db/.env /opt/pams/seaweedfs/.env /opt/pams/app/.env
+touch /opt/pams/backend/.env
+chmod 600 /opt/pams/db/.env /opt/pams/seaweedfs/.env /opt/pams/app/.env /opt/pams/backend/.env
 ```
 
 Điền mật khẩu riêng, mạnh vào các file `.env`:
@@ -177,6 +178,12 @@ openssl rand -hex 24
 ```
 
 Script `deploy/mariadb/init/01-create-databases.sh` tự động tạo 4 database và 4 user riêng biệt (`auth_user`, `phd_user`, `document_user`, `notification_user`), mỗi user chỉ có quyền trên đúng database của mình. Script khởi tạo MariaDB chỉ chạy khi volume dữ liệu còn trống; đổi mật khẩu sau này cần cập nhật user trong MariaDB và sửa `.env` Backend. Đặt quyền `chmod 600` cho các file `.env`.
+
+Kiểm tra nhanh 4 chuỗi kết nối trong `/opt/pams/backend/.env` trước khi chạy Backend (đảm bảo đúng host `postgraduate-mariadb` và đúng cổng `3306`, tránh gõ nhầm như `:336`):
+
+```bash
+grep '_DATABASE_URL=' /opt/pams/backend/.env
+```
 
 ### 4.3 Biến môi trường Frontend
 
@@ -239,6 +246,8 @@ File `backend/docker-compose.prod.yml` đã khóa cổng các service (`3001`–
 cd /opt/pams/src && git pull && git rev-parse HEAD
 ```
 
+> **Lưu ý về `IMAGE_TAG`:** Phải dùng đúng mã commit (SHA) đã chạy thành công workflow *Build Image* trên tab **Actions**. Nếu commit `HEAD` chỉ sửa tài liệu hoặc workflow *Build Image* chưa chạy xong, tag đó chưa có trên `ghcr.io` và Docker sẽ báo lỗi `denied`.
+
 ```bash
 # Đặt IMAGE_TAG=<SHA> trong /opt/pams/backend/.env
 COMPOSE_BE="docker compose -p pams-backend --env-file /opt/pams/backend/.env -f /opt/pams/src/backend/docker-compose.prod.yml"
@@ -256,7 +265,7 @@ $COMPOSE_BE --profile init pull db-init
 $COMPOSE_BE --profile init run --rm db-init
 ```
 
-> **Cảnh báo.** `db-init` dùng `prisma db push`. Chỉ chạy ở lần triển khai đầu tiên, hoặc khi nhóm phát triển yêu cầu rõ ràng sau khi đã sao lưu (mục 7). Chạy lại tùy tiện khi cấu trúc bảng thay đổi có thể làm mất dữ liệu. Dấu hiệu chưa khởi tạo: log báo lỗi `TableDoesNotExist`.
+> **Cảnh báo.** `db-init` dùng `prisma db push`. Chỉ chạy ở lần triển khai đầu tiên, hoặc khi nhóm phát triển yêu cầu rõ ràng sau khi đã sao lưu (mục 7). Chạy lại tùy tiện khi cấu trúc bảng thay đổi có thể làm mất dữ liệu. Dấu hiệu chưa khởi tạo: log báo lỗi `TableDoesNotExist`. Nếu `db-init` lỗi giữa chừng do sai `.env` (ví dụ sai cổng `3306`), sau khi sửa `/opt/pams/backend/.env` cần chạy lại `$COMPOSE_BE up -d` để các container nhận cấu hình mới rồi mới chạy lại `db-init`.
 
 ### 5.5 Build và chạy API Gateway và Frontend
 
@@ -276,9 +285,10 @@ docker build --target runtime \
   -t pams-frontend:$SHA frontend
 ```
 
-Compose đã có sẵn tại `/opt/pams/src/deploy/app/docker-compose.app.yml`. Điền `IMAGE_TAG=<SHA>`, `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET` (khớp với `/opt/pams/backend/.env`), `AUTH_URL=https://<tên-miền>` và `AUTH_SECRET` vào `/opt/pams/app/.env`, sau đó khởi động với project name riêng `pams-app`:
+Compose đã có sẵn tại `/opt/pams/src/deploy/app/docker-compose.app.yml`. Điền `IMAGE_TAG=<SHA>` (trùng với tag `$SHA` vừa build ở trên), `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET` (khớp với `/opt/pams/backend/.env`), `AUTH_URL=https://<tên-miền>`, `NEXTAUTH_URL=https://<tên-miền>`, `AUTH_TRUST_HOST=true` và `AUTH_SECRET` vào `/opt/pams/app/.env`. Kiểm tra lại hai image vừa build trước khi khởi động với project name riêng `pams-app`:
 
 ```bash
+docker images | grep pams-   # bảo đảm đã có pams-api-gateway:$SHA và pams-frontend:$SHA
 COMPOSE_APP="docker compose -p pams-app --env-file /opt/pams/app/.env -f /opt/pams/src/deploy/app/docker-compose.app.yml"
 $COMPOSE_APP up -d
 curl -s http://127.0.0.1:8080/api/v1/ping    # Gateway kiểm tra kết nối tới các service; xem JSON để xác nhận kết quả
@@ -294,7 +304,11 @@ Ghi nhật ký phiên bản: `echo "$(date -Is) $SHA" >> /opt/pams/deploy-histor
 
 ### 6.1 Tên miền
 
-Nhà trường tạo bản ghi DNS loại **A** trỏ `pams.<tên-miền-trường>` về IP của VPS. **\[Cần xác nhận\]** tên miền và người phụ trách DNS của trường. Nếu chưa có tên miền, dùng IP trong `NEXT_PUBLIC_API_URL` và `AUTH_URL` (dạng `http://<IP>`), sẽ không có HTTPS.
+Nhà trường tạo bản ghi DNS loại **A** trỏ `pams.<tên-miền-trường>` về IP của VPS. **\[Cần xác nhận\]** tên miền và người phụ trách DNS của trường.
+
+Nếu chỉ chạy thử nghiệm khi chưa có tên miền:
+- **Dùng IP trực tiếp:** đặt `NEXT_PUBLIC_API_URL=http://<IP>/api/v1` và `AUTH_URL=http://<IP>` (truy cập qua HTTP, không có HTTPS), đồng thời đặt `server_name _;` trong Nginx.
+- **Dùng Cloudflare Quick Tunnel (khi test trên máy cá nhân sau NAT):** chạy `cloudflared tunnel --url http://127.0.0.1:80` (trên Ubuntu 24.04 nếu cài `cloudflared` báo thiếu `/usr/local/bin`, chạy `sudo mkdir -p /usr/local/bin && sudo dpkg --configure -a`), sau đó lấy URL `https://xxxx.trycloudflare.com` để build Frontend và điền `AUTH_URL`.
 
 ### 6.2 Nginx
 
@@ -437,8 +451,9 @@ Nếu phiên bản mới lỗi:
 | --- | --- | --- |
 | `Set IMAGE_TAG in .env` | Thiếu biến bắt buộc trong `.env` | Bổ sung biến theo mục 4.2, chạy lại |
 | `network pams-network declared as external, but could not be found` | Chưa tạo mạng Docker | `docker network create pams-network` |
-| `pull access denied` hoặc `unauthorized` | Chưa đăng nhập `ghcr.io` hoặc token thiếu quyền | Thực hiện mục 5.1 với token có `read:packages` |
-| Service khởi động rồi dừng, log có `P1001 Can't reach database` | Sai host trong `*_DATABASE_URL` hoặc MariaDB chưa cùng mạng | Dùng host `postgraduate-mariadb`, kiểm tra MariaDB thuộc `pams-network` |
+| `pull access denied` hoặc `unauthorized` (khi pull từ `ghcr.io`) | Chưa đăng nhập `ghcr.io`, token thiếu quyền `read:packages`, hoặc `IMAGE_TAG` là commit chưa có image trên `ghcr.io` | Thực hiện mục 5.1 với token có `read:packages`; kiểm tra tab **Actions** để lấy đúng SHA đã chạy xong *Build Image* |
+| `pull access denied for pams-frontend` (hoặc `pams-api-gateway`) | Chưa build image tại chỗ hoặc `IMAGE_TAG` trong `/opt/pams/app/.env` không khớp tag đã build | Kiểm tra `docker images | grep pams-`, build lại ở mục 5.5 và đặt `IMAGE_TAG` khớp `$SHA` |
+| Service khởi động rồi dừng, hoặc `db-init` báo `P1001 Can't reach database` | Sai host hoặc sai cổng (ví dụ `:336` thay vì `:3306`) trong `*_DATABASE_URL`, hoặc MariaDB chưa cùng mạng | Dùng host `postgraduate-mariadb:3306`, kiểm tra MariaDB thuộc `pams-network`; nếu vừa sửa `.env` cần chạy lại `$COMPOSE_BE up -d` |
 | Log có `TableDoesNotExist` | Chưa khởi tạo dữ liệu | Chạy `db-init` (mục 5.4) |
 | Đăng nhập báo `CallbackRouteError` / `Invalid URL` | Sai `AUTH_URL`, `NEXTAUTH_URL` hoặc `API_INTERNAL_URL` | Sửa theo mục 4.3, khởi động lại Frontend |
 | Trình duyệt gọi API tới `localhost:8080` | Frontend build với `NEXT_PUBLIC_API_URL` sai | Build lại Frontend (mục 5.5) với địa chỉ đúng |
