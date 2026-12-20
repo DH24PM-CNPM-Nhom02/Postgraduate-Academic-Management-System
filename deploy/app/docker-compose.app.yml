@@ -1,0 +1,59 @@
+services:
+  api-gateway:
+    image: pams-api-gateway:${IMAGE_TAG:?Set IMAGE_TAG in .env}
+    container_name: api-gateway
+    restart: unless-stopped
+    init: true
+    environment:
+      NODE_ENV: production
+      APP_NAME: api-gateway
+      API_GATEWAY_PORT: "8080"
+      AUTH_SERVICE_HOST: auth-service
+      AUTH_SERVICE_PORT: "3001"
+      PHD_SERVICE_HOST: phd-service
+      PHD_SERVICE_PORT: "3002"
+      DOCUMENT_SERVICE_HOST: document-service
+      DOCUMENT_SERVICE_PORT: "3003"
+      NOTIFICATION_SERVICE_HOST: notification-service
+      NOTIFICATION_SERVICE_PORT: "3004"
+      PERMISSION_CACHE_TTL_MS: ${PERMISSION_CACHE_TTL_MS:-60000}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?Set JWT_ACCESS_SECRET in .env}
+      JWT_ACCESS_EXPIRES: ${JWT_ACCESS_EXPIRES:-15m}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?Set JWT_REFRESH_SECRET in .env}
+      JWT_REFRESH_EXPIRES: ${JWT_REFRESH_EXPIRES:-7d}
+    ports:
+      - "127.0.0.1:8080:8080"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    networks:
+      - pams-network
+
+  frontend:
+    image: pams-frontend:${IMAGE_TAG:?Set IMAGE_TAG in .env}
+    container_name: pams-frontend
+    restart: unless-stopped
+    init: true
+    environment:
+      NODE_ENV: production
+      API_INTERNAL_URL: http://api-gateway:8080/api/v1
+      AUTH_URL: ${AUTH_URL:?Set AUTH_URL in .env}
+      NEXTAUTH_URL: ${AUTH_URL}
+      AUTH_SECRET: ${AUTH_SECRET:?Set AUTH_SECRET in .env}
+      AUTH_TRUST_HOST: "true"
+    ports:
+      - "127.0.0.1:3000:3000"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    networks:
+      - pams-network
+
+networks:
+  pams-network:
+    external: true
+    name: pams-network
